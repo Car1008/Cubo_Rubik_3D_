@@ -1,7 +1,6 @@
 import numpy as np
 from typing import Final, Tuple
-from Cubo_Rubik_3D_.src.model.types import Face, Color
-
+from rubik_sim.model.types import Face, Color
 
 class RubiksCube:
     """
@@ -11,35 +10,17 @@ class RubiksCube:
 
     def __init__(self) -> None:
         """Inicializa un nuevo Cubo Rubik en estado resuelto."""
-        # Dimensión 4 es 6 para las 6 caras: U, D, L, R, F, B
-        # Usamos int8 para ahorrar memoria (solo necesitamos valores 0-6)
         self._state: np.ndarray = np.zeros((3, 3, 3, 6), dtype=np.int8)
         self._initialize_solved_state()
 
     def _initialize_solved_state(self) -> None:
-        """
-        Pinta el cubo interno para que coincida con el estado resuelto.
-        Asignamos el color por defecto a cada cara según su normal.
-        """
-        # Inicializar todo a NEGRO (interior del cubo)
+        """Pinta el cubo interno para que coincida con el estado resuelto."""
         self._state.fill(Color.BLACK)
-
-        # Cara ARRIBA (UP): Plano Y=2 (Índice Y es el segundo eje)
         self._state[:, 2, :, Face.UP] = Color.WHITE
-
-        # Cara ABAJO (DOWN): Plano Y=0
         self._state[:, 0, :, Face.DOWN] = Color.YELLOW
-
-        # Cara IZQUIERDA (LEFT): Plano X=0
         self._state[0, :, :, Face.LEFT] = Color.GREEN
-
-        # Cara DERECHA (RIGHT): Plano X=2
         self._state[2, :, :, Face.RIGHT] = Color.BLUE
-
-        # Cara FRENTE (FRONT): Plano Z=2 (Asumiendo Z crece hacia el espectador)
         self._state[:, :, 2, Face.FRONT] = Color.RED
-
-        # Cara ATRÁS (BACK): Plano Z=0
         self._state[:, :, 0, Face.BACK] = Color.ORANGE
 
     def get_state(self) -> np.ndarray:
@@ -51,51 +32,84 @@ class RubiksCube:
         Ejecuta una rotación de 90 grados en la cara especificada.
         Maneja tanto la traslación de los cubies como la permutación de sus caras.
         """
-        # k determina la dirección. k=-1 suele ser horario en ejes estándar,
-        # pero depende de si miramos el eje de frente o de espaldas.
-        k = -1 if clockwise else 1
-
-        if face == Face.RIGHT:
-            # 1. Transformación Posicional (Mover los bloques)
-            # Seleccionamos el "corte" del cubo en X=2
-            layer = self._state[2, :, :, :]
-            # Rotamos este corte 2D. En un slice [Y, Z, Faces], los ejes espaciales son 0 (Y) y 1 (Z).
-            self._state[2, :, :, :] = np.rot90(layer, k=k, axes=(0, 1))
+        # --- ROTACIONES EN EL EJE X (LEFT / RIGHT) ---
+        if face in (Face.LEFT, Face.RIGHT):
+            x_idx = 0 if face == Face.LEFT else 2
+            # Para la cara IZQUIERDA (x=0), el giro horario es k=1 (regla mano derecha inversa al ver de frente)
+            # Para la cara DERECHA (x=2), el giro horario es k=-1
+            k = 1 if (face == Face.LEFT and clockwise) or (face == Face.RIGHT and not clockwise) else -1
             
-            # 2. Transformación de Orientación (Cambiar las pegatinas de lugar)
-            self._permute_stickers_x_axis(2, clockwise)
+            # 1. Rotación Posicional (Ejes Y-Z son 0 y 1 del slice)
+            self._state[x_idx, :, :, :] = np.rot90(self._state[x_idx, :, :, :], k=k, axes=(0, 1))
+            # 2. Permutación de Stickers
+            self._permute_stickers_x_axis(x_idx, clockwise if face == Face.RIGHT else not clockwise)
 
-        # Aquí irían el resto de las caras (LEFT, UP, DOWN, etc.)
-        # Por brevedad y siguiendo el PDF, implementamos la estructura base.
-        elif face == Face.UP:
-             # Slice en Y=2. Dimensiones resultantes: (X, Z, Faces)
-            layer = self._state[:, 2, :, :]
-            # Rotar sobre plano X-Z (ejes 0 y 1 del slice)
-            # Nota: La dirección de k puede invertirse dependiendo de la regla de la mano derecha
-            self._state[:, 2, :, :] = np.rot90(layer, k=k, axes=(0, 1))
-            # TODO: Implementar _permute_stickers_y_axis(2, clockwise)
-            pass
+        # --- ROTACIONES EN EL EJE Y (DOWN / UP) ---
+        elif face in (Face.DOWN, Face.UP):
+            y_idx = 0 if face == Face.DOWN else 2
+            # Ajuste de dirección k según si miramos desde arriba o abajo
+            k = 1 if (face == Face.DOWN and clockwise) or (face == Face.UP and not clockwise) else -1
+            
+            # 1. Rotación Posicional (Ejes X-Z son 0 y 1 del slice)
+            self._state[:, y_idx, :, :] = np.rot90(self._state[:, y_idx, :, :], k=k, axes=(0, 1))
+            # 2. Permutación de Stickers
+            self._permute_stickers_y_axis(y_idx, clockwise if face == Face.UP else not clockwise)
+
+        # --- ROTACIONES EN EL EJE Z (BACK / FRONT) ---
+        elif face in (Face.BACK, Face.FRONT):
+            z_idx = 0 if face == Face.BACK else 2
+            k = 1 if (face == Face.BACK and clockwise) or (face == Face.FRONT and not clockwise) else -1
+            
+            # 1. Rotación Posicional (Ejes X-Y son 0 y 1 del slice)
+            self._state[:, :, z_idx, :] = np.rot90(self._state[:, :, z_idx, :], k=k, axes=(0, 1))
+            # 2. Permutación de Stickers
+            self._permute_stickers_z_axis(z_idx, clockwise if face == Face.FRONT else not clockwise)
+
+    # --- HELPERS DE PERMUTACIÓN DE STICKERS ---
+    # Estos métodos cambian los colores de lugar. 
+    # Ej: Si caunto se rota en X, lo que era la cara 'Arriba' pasa a ser 'Frente'.
 
     def _permute_stickers_x_axis(self, x_index: int, clockwise: bool) -> None:
-        """
-        Permuta los identificadores de color de las caras tras una rotación en el eje X.
-        Ciclo de caras afectadas: UP -> FRONT -> DOWN -> BACK -> UP
-        """
+        """Ciclo X: UP -> FRONT -> DOWN -> BACK -> UP"""
         slice_view = self._state[x_index, :, :, :]
         original = slice_view.copy()
-
         if clockwise:
-            # UP toma el color de FRONT
             slice_view[..., Face.UP] = original[..., Face.FRONT]
-            # BACK toma el color de UP
-            slice_view[..., Face.BACK] = original[..., Face.UP]
-            # DOWN toma el color de BACK
-            slice_view[..., Face.DOWN] = original[..., Face.BACK]
-            # FRONT toma el color de DOWN
             slice_view[..., Face.FRONT] = original[..., Face.DOWN]
+            slice_view[..., Face.DOWN] = original[..., Face.BACK]
+            slice_view[..., Face.BACK] = original[..., Face.UP]
         else:
-            # Inverso para antihorario
             slice_view[..., Face.UP] = original[..., Face.BACK]
             slice_view[..., Face.BACK] = original[..., Face.DOWN]
             slice_view[..., Face.DOWN] = original[..., Face.FRONT]
             slice_view[..., Face.FRONT] = original[..., Face.UP]
+
+    def _permute_stickers_y_axis(self, y_index: int, clockwise: bool) -> None:
+        """Ciclo Y: FRONT -> RIGHT -> BACK -> LEFT -> FRONT"""
+        slice_view = self._state[:, y_index, :, :]
+        original = slice_view.copy()
+        if clockwise:
+            slice_view[..., Face.FRONT] = original[..., Face.RIGHT]
+            slice_view[..., Face.RIGHT] = original[..., Face.BACK]
+            slice_view[..., Face.BACK] = original[..., Face.LEFT]
+            slice_view[..., Face.LEFT] = original[..., Face.FRONT]
+        else:
+            slice_view[..., Face.FRONT] = original[..., Face.LEFT]
+            slice_view[..., Face.LEFT] = original[..., Face.BACK]
+            slice_view[..., Face.BACK] = original[..., Face.RIGHT]
+            slice_view[..., Face.RIGHT] = original[..., Face.FRONT]
+
+    def _permute_stickers_z_axis(self, z_index: int, clockwise: bool) -> None:
+        """Ciclo Z: UP -> RIGHT -> DOWN -> LEFT -> UP"""
+        slice_view = self._state[:, :, z_index, :]
+        original = slice_view.copy()
+        if clockwise:
+            slice_view[..., Face.UP] = original[..., Face.LEFT]
+            slice_view[..., Face.LEFT] = original[..., Face.DOWN]
+            slice_view[..., Face.DOWN] = original[..., Face.RIGHT]
+            slice_view[..., Face.RIGHT] = original[..., Face.UP]
+        else:
+            slice_view[..., Face.UP] = original[..., Face.RIGHT]
+            slice_view[..., Face.RIGHT] = original[..., Face.DOWN]
+            slice_view[..., Face.DOWN] = original[..., Face.LEFT]
+            slice_view[..., Face.LEFT] = original[..., Face.UP]
