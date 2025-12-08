@@ -1,6 +1,6 @@
 import numpy as np
 from typing import Final, Tuple
-from .rubik_sim.cube_types import Face, Color
+from .cube_types import Face, Color
 
 class RubiksCube:
     """
